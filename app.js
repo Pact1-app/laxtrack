@@ -3,10 +3,10 @@
 'use strict';
 
 // ---------------------------------------------------------------- storage (guarded)
-const store = (() => { try { const k = '__lt'; window.localStorage.setItem(k, k); window.localStorage.removeItem(k); return window.localStorage; } catch (e) { return null; } })();
-const KEY = 'laxtrack.games.v1';
-const loadGames = () => { if (!store) return []; try { return JSON.parse(store.getItem(KEY) || '[]'); } catch (e) { return []; } };
-const persist = () => { if (!store) return; try { store.setItem(KEY, JSON.stringify(S.games)); } catch (e) {} };
+// Games live in memory for this session; use Backup / Import to keep them between sessions.
+const store = null;
+const loadGames = () => [];
+const persist = () => {};
 
 // ---------------------------------------------------------------- config
 const MODES = {
@@ -269,7 +269,7 @@ function viewHome() {
       <p>Built for the sideline on iPad. Boys and girls, field and box: shot locations, saves, goals, ground balls, turnovers, ${'face-offs and draws'}, penalty minutes and time of possession in real time.</p>
       <div class="cta"><button class="btn primary" data-act="new">${I.play} New game</button><button class="btn" data-act="sample">Load sample game</button><button class="btn ghost" data-act="import">Import backup</button></div>
     </div><div class="hero-art">${surfaceSVG('bf', { dots: sample })}</div></section>
-    <div class="sect-h"><h2>Games</h2><span>${store ? 'Saved on this device' : 'Session only in preview — export to keep a copy'}</span></div>
+    <div class="sect-h"><h2>Games</h2><span>${store ? 'Saved on this device' : 'Kept while this tab is open — tap Backup on the Box score to save a file'}</span></div>
     ${list}
     <p class="note">Tip: in Safari tap Share → Add to Home Screen to run LaxTrack full-screen like a native app. Landscape gives the field and the action pad side by side.</p>
     <input type="file" id="importfile" accept="application/json" hidden>
