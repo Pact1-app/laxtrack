@@ -7,40 +7,13 @@
  <rect width="512" height="512" rx="114" fill="url(#bg)"/>
  <rect width="512" height="512" rx="114" fill="url(#gl)"/>
  <rect x="10" y="10" width="492" height="492" rx="104" fill="none" stroke="#d4ff3a" stroke-opacity=".35" stroke-width="4"/>
- <g transform="translate(256 300) scale(.92) translate(-256 -322)">
-  <g transform="rotate(-30 256 330)">
  <g>
-  <clipPath id="pka"><path d="M198 90 C198 74 228 68 256 78 C284 68 314 74 314 90 C312 140 282 184 264 234 L248 234 C230 184 200 140 198 90Z"/></clipPath>
-  <rect x="243" y="240" width="26" height="250" rx="13" fill="#fff"/>
-  <rect x="243" y="430" width="26" height="60" rx="13" fill="#d4ff3a"/>
-  <g clip-path="url(#pka)">
-    <path d="M198 90 C198 74 228 68 256 78 C284 68 314 74 314 90 C312 140 282 184 264 234 L248 234 C230 184 200 140 198 90Z" fill="#fff" fill-opacity=".08"/>
-    <g stroke="#fff" stroke-opacity=".5" stroke-width="5">
-      <line x1="80" y1="40" x2="300" y2="260"/><line x1="80" y1="260" x2="300" y2="40"/><line x1="108" y1="40" x2="328" y2="260"/><line x1="108" y1="260" x2="328" y2="40"/><line x1="136" y1="40" x2="356" y2="260"/><line x1="136" y1="260" x2="356" y2="40"/><line x1="164" y1="40" x2="384" y2="260"/><line x1="164" y1="260" x2="384" y2="40"/><line x1="192" y1="40" x2="412" y2="260"/><line x1="192" y1="260" x2="412" y2="40"/><line x1="220" y1="40" x2="440" y2="260"/><line x1="220" y1="260" x2="440" y2="40"/><line x1="248" y1="40" x2="468" y2="260"/><line x1="248" y1="260" x2="468" y2="40"/><line x1="276" y1="40" x2="496" y2="260"/><line x1="276" y1="260" x2="496" y2="40"/><line x1="304" y1="40" x2="524" y2="260"/><line x1="304" y1="260" x2="524" y2="40"/><line x1="332" y1="40" x2="552" y2="260"/><line x1="332" y1="260" x2="552" y2="40"/><line x1="360" y1="40" x2="580" y2="260"/><line x1="360" y1="260" x2="580" y2="40"/><line x1="388" y1="40" x2="608" y2="260"/><line x1="388" y1="260" x2="608" y2="40"/>
-    </g>
-    <path d="M190 112 Q256 96 322 112" stroke="#d4ff3a" stroke-width="8" fill="none"/>
-    <path d="M196 134 Q256 118 316 134" stroke="#d4ff3a" stroke-width="8" fill="none"/>
+  <g stroke="#d4ff3a" stroke-linecap="round" fill="none">
+   <line x1="96" y1="372" x2="176" y2="316" stroke-width="18" stroke-opacity=".35"/>
+   <line x1="120" y1="420" x2="210" y2="356" stroke-width="18" stroke-opacity=".6"/>
+   <line x1="70" y1="318" x2="140" y2="270" stroke-width="18" stroke-opacity=".2"/>
   </g>
-  <path d="M176 86 C174 56 214 46 256 58 C298 46 338 56 336 86 C334 146 296 196 274 252 L238 252 C216 196 178 146 176 86Z M198 90 C198 74 228 68 256 78 C284 68 314 74 314 90 C312 140 282 184 264 234 L248 234 C230 184 200 140 198 90Z" fill="#fff" fill-rule="evenodd"/>
-  <rect x="234" y="244" width="44" height="30" rx="9" fill="#fff"/>
- </g></g>
-  <g transform="rotate(30 256 330)">
- <g>
-  <clipPath id="pkb"><path d="M198 90 C198 74 228 68 256 78 C284 68 314 74 314 90 C312 140 282 184 264 234 L248 234 C230 184 200 140 198 90Z"/></clipPath>
-  <rect x="243" y="240" width="26" height="250" rx="13" fill="#fff"/>
-  <rect x="243" y="430" width="26" height="60" rx="13" fill="#d4ff3a"/>
-  <g clip-path="url(#pkb)">
-    <path d="M198 90 C198 74 228 68 256 78 C284 68 314 74 314 90 C312 140 282 184 264 234 L248 234 C230 184 200 140 198 90Z" fill="#fff" fill-opacity=".08"/>
-    <g stroke="#fff" stroke-opacity=".5" stroke-width="5">
-      <line x1="80" y1="40" x2="300" y2="260"/><line x1="80" y1="260" x2="300" y2="40"/><line x1="108" y1="40" x2="328" y2="260"/><line x1="108" y1="260" x2="328" y2="40"/><line x1="136" y1="40" x2="356" y2="260"/><line x1="136" y1="260" x2="356" y2="40"/><line x1="164" y1="40" x2="384" y2="260"/><line x1="164" y1="260" x2="384" y2="40"/><line x1="192" y1="40" x2="412" y2="260"/><line x1="192" y1="260" x2="412" y2="40"/><line x1="220" y1="40" x2="440" y2="260"/><line x1="220" y1="260" x2="440" y2="40"/><line x1="248" y1="40" x2="468" y2="260"/><line x1="248" y1="260" x2="468" y2="40"/><line x1="276" y1="40" x2="496" y2="260"/><line x1="276" y1="260" x2="496" y2="40"/><line x1="304" y1="40" x2="524" y2="260"/><line x1="304" y1="260" x2="524" y2="40"/><line x1="332" y1="40" x2="552" y2="260"/><line x1="332" y1="260" x2="552" y2="40"/><line x1="360" y1="40" x2="580" y2="260"/><line x1="360" y1="260" x2="580" y2="40"/><line x1="388" y1="40" x2="608" y2="260"/><line x1="388" y1="260" x2="608" y2="40"/>
-    </g>
-    <path d="M190 112 Q256 96 322 112" stroke="#d4ff3a" stroke-width="8" fill="none"/>
-    <path d="M196 134 Q256 118 316 134" stroke="#d4ff3a" stroke-width="8" fill="none"/>
-  </g>
-  <path d="M176 86 C174 56 214 46 256 58 C298 46 338 56 336 86 C334 146 296 196 274 252 L238 252 C216 196 178 146 176 86Z M198 90 C198 74 228 68 256 78 C284 68 314 74 314 90 C312 140 282 184 264 234 L248 234 C230 184 200 140 198 90Z" fill="#fff" fill-rule="evenodd"/>
-  <rect x="234" y="244" width="44" height="30" rx="9" fill="#fff"/>
- </g></g>
-  <circle cx="256" cy="128" r="38" fill="#d4ff3a"/>
-  <circle cx="256" cy="128" r="38" fill="url(#ballsh)"/>
-  <ellipse cx="243" cy="114" rx="12" ry="8" fill="#fff" fill-opacity=".55" transform="rotate(-30 243 114)"/>
+  <circle cx="290" cy="232" r="128" fill="#d4ff3a"/>
+  <circle cx="290" cy="232" r="128" fill="url(#ballsh)"/>
+  <ellipse cx="248" cy="186" rx="40" ry="24" fill="#fff" fill-opacity=".5" transform="rotate(-35 248 186)"/>
  </g></svg>
