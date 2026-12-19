@@ -668,11 +668,15 @@ function buildSample() {
 // ---------------------------------------------------------------- shared games (coach + parent trackers)
 const API = (() => {
   const raw = String(window.__API_BASE__ || '');
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  if (raw.startsWith('__PORT_')) return local ? 'http://localhost:8000' : null;
-  return raw.replace(/\/$/, '');
+  if (raw && !raw.startsWith('__')) return raw.replace(/\/$/, '');
+  return 'https://twqzhbitegdafopzggrf.supabase.co/functions/v1/laxtrack';
 })();
-const PUBLIC_URL = /(^|\.)laxtrack\.pplx\.app$/.test(location.hostname) ? location.origin + '/' : 'https://laxtrack.pplx.app/';
+// Public web address used in parent invite links and QR codes (works from the iPad app too).
+const PUBLIC_URL = (() => {
+  const w = String(window.__LAX_WEB__ || '');
+  if (w && !w.startsWith('__')) return w.replace(/\/?$/, '/');
+  return /^https?:$/.test(location.protocol) && !['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://laxtrack.pplx.app/';
+})();
 const ROLES = {
   all: { l: 'Everything', d: 'Every stat for both teams. Best for the coach or a single scorekeeper.' },
   clock: { l: 'Clock & possession', d: 'Runs the game clock, shot clock, possession and timeouts.' },
@@ -693,7 +697,7 @@ const trackerName = (id) => { const t = S.net && S.net.trackers.find((x) => x.id
 
 async function api(path, method = 'GET', body) {
   if (!API) throw new Error('Live sharing is not available in this copy of the app');
-  const res = await fetch(API + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  const res = await fetch(API + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, });
   let data = null; try { data = await res.json(); } catch (e) {}
   if (!res.ok) throw new Error((data && data.detail) || `Request failed (${res.status})`);
   return data;
