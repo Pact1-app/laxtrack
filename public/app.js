@@ -675,7 +675,7 @@ const API = (() => {
 const PUBLIC_URL = (() => {
   const w = String(window.__LAX_WEB__ || '');
   if (w && !w.startsWith('__')) return w.replace(/\/?$/, '/');
-  return /^https?:$/.test(location.protocol) && !['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://laxtrack.pplx.app/';
+  return /^https?:$/.test(location.protocol) && !['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://pact1-app.github.io/laxtrack/';
 })();
 const ROLES = {
   all: { l: 'Everything', d: 'Every stat for both teams. Best for the coach or a single scorekeeper.' },
@@ -812,11 +812,11 @@ function inviteBody(g) {
   const n = S.net;
   if (!n) return `<p class="hint" style="font-size:15px;line-height:1.55">Go live to get a game code and link. Parents open the link on their phones, pick one tracking job, and every stat they log lands in this game in real time. When you tap <b>Final</b>, everything is locked into one combined box score.</p>
     <div class="lbl">How the jobs split the work</div><div class="joblist">${Object.entries(ROLES).filter(([k]) => k !== 'all').map(([k, r]) => `<div class="job"><b>${esc(roleLabel(g, k))}</b><span>${r.d}</span></div>`).join('')}</div>
-    ${API ? '' : '<p class="hint" style="color:#ffb3b3;margin-top:12px">Live sharing needs the published app at laxtrack.pplx.app.</p>'}`;
+    ${API ? '' : '<p class="hint" style="color:#ffb3b3;margin-top:12px">Live sharing is unavailable right now. Check your connection.</p>'}`;
   const link = `${PUBLIC_URL}#join=${n.code}`, coachLink = `${PUBLIC_URL}#coach=${n.code}.${n.key}`;
   const tnow = n.serverT || serverNow();
   const rows = n.trackers.map((t) => { const on = tnow - t.last_seen < 12; return `<div class="trk"><i class="dot" style="background:${on ? '#30a46c' : '#5d6c76'}"></i><b>${esc(t.name)}</b><span>${esc(roleLabel(g, t.role))}</span><span class="num">${t.count} stat${t.count === 1 ? '' : 's'}</span></div>`; }).join('');
-  return `<div class="invite"><div class="inv-code"><small>Game code</small><b class="num">${n.code}</b><span class="hint">Parents go to <b>laxtrack.pplx.app</b>, tap Join, and enter this code — or scan the QR.</span>
+  return `<div class="invite"><div class="inv-code"><small>Game code</small><b class="num">${n.code}</b><span class="hint">Parents go to <b>${PUBLIC_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}</b>, tap Join, and enter this code — or scan the QR.</span>
       <div class="seg" style="margin-top:12px"><button class="opt" data-act="copy" data-v="${esc(link)}" data-l="Invite link">Copy invite link</button>${navigator.share ? `<button class="opt" data-act="share-invite">Share…</button>` : ''}<button class="opt" data-act="copy" data-v="${n.code}" data-l="Code">Copy code</button></div></div>
     <div class="qr">${qrSVG(link) || `<span class="hint">${esc(link)}</span>`}</div></div>
     <div class="lbl">Trackers in this game · ${n.trackers.length}</div><div class="trks">${rows}</div>

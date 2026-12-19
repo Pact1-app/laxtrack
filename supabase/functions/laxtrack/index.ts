@@ -127,12 +127,15 @@ async function route(req: Request): Promise<Response> {
       await tx`insert into games (code, key, setup, state, created, updated) values (${code}, ${key}, ${tx.json(setup)}, ${tx.json(st)}, ${t}, ${t})`;
       const tid = "c" + hex(4), tok = tokenUrl(18);
       await tx`insert into trackers values (${tid}, ${code}, 'Coach', 'all', ${tok}, ${t}, ${t})`;
-      for (const raw of events) {
-        const ev = cleanEvent(raw);
-        ev.by = tid;
-        if (!ev.id || (await tx`select 1 from events where id = ${String(ev.id)}`).length) ev.id = hex(6);
-        ev.id = String(ev.id);
-        await tx`insert into events (id, code, rev, by, data) values (${ev.id}, ${code}, ${await nextRev(tx)}, ${tid}, ${tx.json(ev)})`;
+      const evs = events.map((raw) => { const ev = cleanEvent(raw); ev.by = tid; ev.id = String(ev.id || hex(6)).slice(0, 40); return ev; });
+      const seen = new Set<string>();
+      const taken = new Set((evs.length ? await tx`select id from events where id = any(${evs.map((e) => e.id)})` : []).map((r: any) => r.id));
+      for (const ev of evs) { while (taken.has(ev.id) || seen.has(ev.id)) ev.id = hex(6); seen.add(ev.id); }
+      if (evs.length) {
+        await tx`insert into events (id, code, rev, by, data)
+          select x.el->>'id', ${code}, nextval('lax_rev'), ${tid}, x.el
+          from jsonb_array_elements(${tx.json(evs)}) with ordinality as x(el, n)
+          order by x.n`;
       }
       return json({ code, key, tracker: { id: tid, name: "Coach", role: "all", token: tok } });
     });
