@@ -237,10 +237,11 @@ function topbar() {
   const tabs = inGame ? `<nav class="tabs" aria-label="Game views">${[['live', 'Live'], ['stats', 'Box score'], ['chart', 'Shot chart'], ['log', 'Play-by-play']].map(([k, l]) => `<button class="tab ${S.view === k ? 'on' : ''}" data-act="view" data-v="${k}">${l}</button>`).join('')}</nav>` : '';
   return `<header class="topbar"><button class="iconbtn" data-act="go-home" aria-label="All games">${I.home}</button>
   <div class="brand">LaxTrack <small>${inGame ? esc(cfg(g).name) : 'Field + Box'}</small></div>${tabs}
-  ${inGame ? `<button class="iconbtn" data-act="edit-game" aria-label="Edit rosters and rules">${I.edit}</button>` : ''}</header>`;
+  ${inGame && isCoach() && !g.final ? `<button class="btn sm invbtn ${S.net ? 'onair' : ''}" data-act="m-open" data-v="invite">${S.net ? `<i class="dot"></i>${S.net.code}` : 'Invite parents'}</button>` : ''}
+  ${inGame && isCoach() ? `<button class="iconbtn" data-act="edit-game" aria-label="Edit rosters and rules">${I.edit}</button>` : ''}</header>`;
 }
 
-function render() {
+function render(sheetToo = true) {
   const app = $('#app');
   let html = topbar();
   if (S.view === 'home') html += viewHome();
@@ -251,7 +252,7 @@ function render() {
   else if (S.view === 'log') html += viewLog();
   app.innerHTML = html;
   if (S.view === 'live') updateLive();
-  renderSheet();
+  if (sheetToo || !S.M || !['invite', 'join'].includes(S.M.kind) && !document.activeElement?.closest?.('.sheet')) renderSheet();
 }
 
 function viewHome() {
@@ -259,7 +260,7 @@ function viewHome() {
   const list = S.games.length ? `<div class="games">${S.games.map((g) => {
     const st = computeStats(g).T; const h = g.teams.home, a = g.teams.away;
     return `<button class="gcard" data-act="open" data-v="${g.id}">
-      <div class="meta"><span class="chip-mode">${esc(MODES[g.mode].name)}</span><span>${esc(g.date || new Date(g.created).toLocaleDateString())} · ${g.final ? 'Final' : perName(g, g.clock.period)}</span></div>
+      <div class="meta"><span class="chip-mode">${esc(MODES[g.mode].name)}</span><span>${esc(g.date || new Date(g.created).toLocaleDateString())} · ${g.final ? 'Final' : perName(g, g.clock.period)}${g.net ? ` · <b style="color:var(--volt)">LIVE ${g.net.code}</b>` : ''}</span></div>
       <div class="line"><span style="display:flex;gap:10px;align-items:center"><i class="dot" style="background:${h.color}"></i>${esc(h.name)}</span><b>${st.home.goals}</b></div>
       <div class="line"><span style="display:flex;gap:10px;align-items:center"><i class="dot" style="background:${a.color}"></i>${esc(a.name)}</span><b>${st.away.goals}</b></div>
     </button>`; }).join('')}</div>` : `<div class="empty">No games yet. Start one, or load the sample game to see every screen filled in.</div>`;
@@ -267,7 +268,7 @@ function viewHome() {
     <section class="hero"><div>
       <h1>Every shot, save and ground ball. <em>Charted live.</em></h1>
       <p>Built for the sideline on iPad. Boys and girls, field and box: shot locations, saves, goals, ground balls, turnovers, ${'face-offs and draws'}, penalty minutes and time of possession in real time.</p>
-      <div class="cta"><button class="btn primary" data-act="new">${I.play} New game</button><button class="btn" data-act="sample">Load sample game</button><button class="btn ghost" data-act="import">Import backup</button></div>
+      <div class="cta"><button class="btn primary" data-act="new">${I.play} New game</button><button class="btn" data-act="m-open" data-v="join">${I.target} Join with a code</button><button class="btn" data-act="sample">Load sample game</button><button class="btn ghost" data-act="import">Import backup</button></div>
     </div><div class="hero-art">${surfaceSVG('bf', { dots: sample })}</div></section>
     <div class="sect-h"><h2>Games</h2><span>${store ? 'Saved on this device' : 'Kept while this tab is open — tap Backup on the Box score to save a file'}</span></div>
     ${list}
@@ -313,36 +314,41 @@ function viewLive() {
   const side = (t) => { const T = g.teams[t]; return `<div class="side ${t}" style="--c:${T.color}">
       <div class="score" id="score-${t}">${st[t].goals}</div>
       <div class="tn"><b>${esc(T.name)}</b><small>SOG ${st[t].sog} · ${esc(g.rules.foLabel === 'Draw' ? 'DC' : 'FO')} ${st[t].fow}</small><div class="pen-badges" id="pens-${t}"></div></div></div>`; };
-  const sc = g.rules.sc ? `<button class="sc" id="sc" data-act="sc-reset" aria-label="Reset shot clock"><small>SC</small><span>${Math.ceil(g.sc)}</span></button>` : '';
+  const sc = g.rules.sc ? `<button class="sc" id="sc" data-act="sc-reset" ${S.net && (!canClock() || locked()) ? 'disabled' : ''} aria-label="Reset shot clock"><small>SC</small><span>${Math.ceil(g.sc)}</span></button>` : '';
   const sel = S.actor, fo = g.rules.foLabel;
   const mini = [['Goals', 'goals'], ['Shots', 'shots'], ['On goal', 'sog'], ['Saves', 'saves'], ['Ground balls', 'gb'], ['Turnovers', 'to'], [fo === 'Draw' ? 'Draws' : 'Face-offs', 'fow'], ['PIM', 'pim']];
-  const feed = g.events.slice(-14).reverse().map((e) => `<div class="ev" style="--c:${evColor(g, e)}"><span class="t">${perName(g, e.period)} ${fmtMS(e.clock)}</span>${esc(describe(g, e))}</div>`).join('') || '<span class="hint">Start the clock, set possession, and tap the field to log a shot.</span>';
-  return `<main class="live">
+  const N = S.net, roleTeam = N && ROLES[netRole()].team, ck = canClock() && !locked();
+  const off = (type) => (locked() || !can(type, sel) ? 'disabled' : '');
+  const shotOK = !locked() && can('shot', sel);
+  const netbar = N ? `<div class="netbar"><span class="netchip ${N.ok ? '' : 'off'}" id="netchip"><i class="dot"></i><b>${N.ok ? 'Live' : 'Reconnecting'}</b> · Game ${N.code}</span><span>${isCoach() ? 'Coach' : esc(N.me.name)} · Tracking: <b>${esc(roleLabel(g, netRole()))}</b></span>${isCoach() ? `<button class="btn sm" data-act="m-open" data-v="invite">${N.trackers.length} tracker${N.trackers.length === 1 ? '' : 's'} · Invite</button>` : `<button class="btn sm ghost" data-act="leave-net">Leave</button>`}</div>` : '';
+  const finalbar = g.final && N ? `<div class="finalbar"><b>Game final.</b> Every tracker's stats are combined into this game. <button class="btn sm" data-act="view" data-v="stats">Open box score</button></div>` : '';
+  const feed = g.events.slice(-14).reverse().map((e) => `<div class="ev" style="--c:${evColor(g, e)}"><span class="t">${perName(g, e.period)} ${fmtMS(e.clock)}</span>${esc(describe(g, e))}${N && e.by ? ` <small class="by">· ${esc(trackerName(e.by))}</small>` : ''}</div>`).join('') || '<span class="hint">Start the clock, set possession, and tap the field to log a shot.</span>';
+  return `<main class="live ${N ? 'net' : ''}">${N ? `<div class="netwrap">${netbar}${finalbar}</div>` : ''}
     <section class="board">${side('home')}
-      <div class="clockbox"><div class="per"><button data-act="clock-edit">${perName(g, g.clock.period)} · edit</button></div>
-        <button class="clock ${g.clock.running ? 'run' : 'stop'} num" id="clk" data-act="clock-toggle" aria-label="Start or stop game clock">${fmtClock(g.clock.remaining)}</button>
-        <div class="clockctl"><button class="playbtn ${g.clock.running ? 'run' : ''}" data-act="clock-toggle">${g.clock.running ? I.pause + ' Stop' : I.play + ' Start'}</button>${sc}<button class="sc" data-act="next-period" aria-label="Next period">${I.next.replace('<svg', '<svg width="16" height="16"')}</button></div></div>
+      <div class="clockbox"><div class="per"><button data-act="clock-edit" ${ck ? '' : 'disabled'}>${perName(g, g.clock.period)}${ck ? ' · edit' : ''}</button></div>
+        <button class="clock ${g.clock.running ? 'run' : 'stop'} num" id="clk" data-act="clock-toggle" ${ck ? '' : 'disabled'} aria-label="Start or stop game clock">${fmtClock(g.clock.remaining)}</button>
+        <div class="clockctl"><button class="playbtn ${g.clock.running ? 'run' : ''}" data-act="clock-toggle" ${ck ? '' : 'disabled'}>${g.clock.running ? I.pause + ' Stop' : I.play + ' Start'}</button>${sc}<button class="sc" data-act="next-period" ${ck ? '' : 'disabled'} aria-label="Next period">${I.next.replace('<svg', '<svg width="16" height="16"')}</button></div></div>
       ${side('away')}</section>
     <section class="possbar"><div class="possbtns">
-        <button class="pos ${g.poss === 'home' ? 'on' : ''}" style="--c:${H.color}" data-act="poss" data-v="home"><i class="dot" style="background:${H.color}"></i>${esc(H.abbr)} ball</button>
-        <button class="pos loose ${!g.poss ? 'on' : ''}" data-act="poss" data-v="">Loose</button>
-        <button class="pos ${g.poss === 'away' ? 'on' : ''}" style="--c:${A.color}" data-act="poss" data-v="away"><i class="dot" style="background:${A.color}"></i>${esc(A.abbr)} ball</button></div>
+        <button class="pos ${g.poss === 'home' ? 'on' : ''}" style="--c:${H.color}" data-act="poss" data-v="home" ${S.net && !ck ? 'disabled' : ''}><i class="dot" style="background:${H.color}"></i>${esc(H.abbr)} ball</button>
+        <button class="pos loose ${!g.poss ? 'on' : ''}" data-act="poss" data-v="" ${S.net && !ck ? 'disabled' : ''}>Loose</button>
+        <button class="pos ${g.poss === 'away' ? 'on' : ''}" style="--c:${A.color}" data-act="poss" data-v="away" ${S.net && !ck ? 'disabled' : ''}><i class="dot" style="background:${A.color}"></i>${esc(A.abbr)} ball</button></div>
       <div class="topwrap"><div class="toplabel"><span>${esc(H.abbr)} <b id="toph">${fmtMS(g.top.home)}</b></span><span>Time of possession</span><span><b id="topa">${fmtMS(g.top.away)}</b> ${esc(A.abbr)}</span></div>
       <div class="topmeter"><i id="topmh" style="background:${H.color}"></i><i id="topma" style="background:${A.color};margin-left:auto"></i></div></div>
-      <button class="btn sm" data-act="end-game">${g.final ? 'Reopen' : 'Final'}</button></section>
+      ${isCoach() ? `<button class="btn sm ${N && !g.final ? 'primary' : ''}" data-act="end-game">${g.final ? 'Reopen' : N ? 'Final · combine' : 'Final'}</button>` : ''}</section>
     <section class="stage">
-      <div class="surface-wrap"><div class="surface-head"><span>Tap the spot of the shot · <b style="color:${g.teams[sel].color}">${esc(g.teams[sel].name)}</b> shooting</span><span>${MODES[g.mode].name}</span></div>
-        <div class="surface" id="surface">${surfaceSVG(g.mode, { id: 'surf', tap: true, dots: g.events.filter((e) => e.t === 'shot' && e.team === sel && e.x != null && e.period === g.clock.period), pulse: S.pulse })}</div></div>
+      <div class="surface-wrap"><div class="surface-head"><span>${shotOK ? `Tap the spot of the shot · <b style="color:${g.teams[sel].color}">${esc(g.teams[sel].name)}</b> shooting` : locked() ? 'Game final · shots shown for this period' : 'Shots are tracked by another parent · view only'}</span><span>${MODES[g.mode].name}</span></div>
+        <div class="surface ${shotOK ? '' : 'ro'}" id="surface">${surfaceSVG(g.mode, { id: shotOK ? 'surf' : 'surf-ro', tap: shotOK, dots: g.events.filter((e) => e.t === 'shot' && e.team === sel && e.x != null && e.period === g.clock.period), pulse: S.pulse })}</div></div>
       <div class="panel">
-        <div class="actor" role="group" aria-label="Team making the play">${['home', 'away'].map((t) => `<button class="${sel === t ? 'on' : ''}" style="--c:${g.teams[t].color}" data-act="actor" data-v="${t}"><i class="dot" style="background:${g.teams[t].color}"></i>${esc(g.teams[t].name)}</button>`).join('')}</div>
+        <div class="actor" role="group" aria-label="Team making the play">${['home', 'away'].map((t) => `<button class="${sel === t ? 'on' : ''}" style="--c:${g.teams[t].color}" data-act="actor" data-v="${t}" ${roleTeam && roleTeam !== t ? 'disabled' : ''}><i class="dot" style="background:${g.teams[t].color}"></i>${esc(g.teams[t].name)}</button>`).join('')}</div>
         <div class="actions">
-          <button class="act big" data-act="m-open" data-v="shot">${I.target}<span><b>Shot without a spot</b><small>Log a shot fast — add the location later on the field</small></span></button>
-          <button class="act" data-act="m-open" data-v="gb">${I.ball}<b>Ground ball</b></button>
-          <button class="act" data-act="m-open" data-v="to">${I.swap}<b>Turnover</b></button>
-          <button class="act" data-act="m-open" data-v="fo">${I.fo}<b>${fo === 'Draw' ? 'Draw control' : 'Face-off'}</b></button>
-          <button class="act" data-act="m-open" data-v="pen">${I.flag}<b>${cfg(g).girls && cfg(g).surf === 'field' ? 'Foul / card' : 'Penalty'}</b></button>
-          <button class="act" data-act="tmo">${I.time}<b>Timeout</b></button>
-          <button class="act" data-act="undo">${I.undo}<b>Undo last</b></button>
+          <button class="act big" data-act="m-open" data-v="shot" ${off('shot')}>${I.target}<span><b>Shot without a spot</b><small>Log a shot fast — add the location later on the field</small></span></button>
+          <button class="act" data-act="m-open" data-v="gb" ${off('gb')}>${I.ball}<b>Ground ball</b></button>
+          <button class="act" data-act="m-open" data-v="to" ${off('to')}>${I.swap}<b>Turnover</b></button>
+          <button class="act" data-act="m-open" data-v="fo" ${off('fo')}>${I.fo}<b>${fo === 'Draw' ? 'Draw control' : 'Face-off'}</b></button>
+          <button class="act" data-act="m-open" data-v="pen" ${off('pen')}>${I.flag}<b>${cfg(g).girls && cfg(g).surf === 'field' ? 'Foul / card' : 'Penalty'}</b></button>
+          <button class="act" data-act="tmo" ${off('tmo')}>${I.time}<b>Timeout</b></button>
+          <button class="act" data-act="undo" ${locked() ? 'disabled' : ''}>${I.undo}<b>Undo last</b></button>
         </div>
         <div class="mini"><table><thead><tr><td class="n" style="color:${H.color}">${esc(H.abbr)}</td><td class="l">Live stats</td><td class="n r" style="color:${A.color}">${esc(A.abbr)}</td></tr></thead><tbody>
           ${mini.map(([l, k]) => `<tr><td class="n">${k === 'fow' ? st.home.fow + '-' + st.home.fol : +st.home[k].toFixed(1)}</td><td class="l">${l}</td><td class="n r">${k === 'fow' ? st.away.fow + '-' + st.away.fol : +st.away[k].toFixed(1)}</td></tr>`).join('')}
@@ -378,7 +384,7 @@ function viewStats() {
   const tt = T[t];
   const goalies = team.roster.map((p) => ({ p, s: P[t + ':' + p.id] })).filter((x) => x.s && (x.s.sv || x.s.ga));
   return `<main class="page"><div class="page-h"><h1>${esc(H.name)} ${T.home.goals} – ${T.away.goals} ${esc(A.name)}</h1>
-    <span class="chip-mode">${esc(cfg(g).name)} · ${g.final ? 'Final' : perName(g, g.clock.period) + ' ' + fmtMS(g.clock.remaining)}</span>
+    <span class="chip-mode">${esc(cfg(g).name)} · ${g.final ? (S.net ? 'Final · combined' : 'Final') : perName(g, g.clock.period) + ' ' + fmtMS(g.clock.remaining)}</span>
     <button class="btn sm" data-act="export-csv">${I.dl} CSV</button><button class="btn sm" data-act="export-json">${I.dl} Backup</button></div>
     <div class="kpis">${kpi('Shooting %', pct(T.home.goals, T.home.shots), pct(T.away.goals, T.away.shots))}${kpi('Save %', pct(T.home.saves, T.home.saves + T.home.ga), pct(T.away.saves, T.away.saves + T.away.ga))}${kpi(fo + ' %', pct(T.home.fow, T.home.fow + T.home.fol), pct(T.away.fow, T.away.fow + T.away.fol))}${kpi('Possession', totTop ? pct(g.top.home, totTop) : '—', totTop ? pct(g.top.away, totTop) : '—')}</div>
     <div class="cards"><div class="card"><h3><span style="color:${H.color}">${esc(H.abbr)}</span>Team comparison<span style="color:${A.color}">${esc(A.abbr)}</span></h3>${cmp}</div>
@@ -388,6 +394,7 @@ function viewStats() {
     <div class="scroller"><table class="box"><thead><tr><th>#</th><th>Player</th><th>G</th><th>A</th><th>Pts</th><th>Sh</th><th>SOG</th><th>GB</th><th>TO</th><th>CT</th><th>${g.rules.foLabel === 'Draw' ? 'DC' : 'FO'} W-L</th><th>PIM</th><th>SV</th><th>GA</th></tr></thead>
     <tbody>${prow || `<tr><td colspan="14" style="text-align:left;font-family:var(--fb);color:var(--mut)">No roster yet — tap the edit icon to add players.</td></tr>`}
     <tr class="tot"><td></td><td>Team totals</td><td>${tt.goals}</td><td>${tt.assists}</td><td>${tt.goals + tt.assists}</td><td>${tt.shots}</td><td>${tt.sog}</td><td>${tt.gb}</td><td>${tt.to}</td><td>${tt.ct}</td><td>${tt.fow}-${tt.fol}</td><td>${+tt.pim.toFixed(1)}</td><td>${tt.saves}</td><td>${tt.ga}</td></tr></tbody></table></div></div>
+    ${S.net ? `<div class="card" style="margin-top:14px"><h3>${g.final ? 'Combined from' : 'Tracking now'}<span class="hint" style="font-weight:500">Game ${S.net.code} · ${g.events.length} stats</span></h3><div class="trks">${S.net.trackers.map((t) => `<div class="trk"><b>${esc(t.name)}</b><span>${esc(roleLabel(g, t.role))}</span><span class="num">${t.count} stat${t.count === 1 ? '' : 's'}</span></div>`).join('')}</div></div>` : ''}
   </main>`;
 }
 
@@ -415,12 +422,16 @@ function viewChart() {
 
 function viewLog() {
   const g = S.cur; let html = '', last = null;
-  const evs = [...g.events].sort((a, b) => b.el - a.el);
+  const evs = [...g.events].sort((a, b) => b.el - a.el), D = S.net || g.events.some((e) => e.by) ? dupes(g) : new Map();
+  const onlyD = S.logDup && D.size;
   for (const e of evs) {
+    if (onlyD && !D.has(e.id) && ![...D.values()].includes(e.id)) continue;
+    const mayDel = !locked() && (!S.net || isCoach() || e.by === S.net.me.id);
     if (e.period !== last) { html += `<div class="logp">${perName(g, e.period)}</div>`; last = e.period; }
-    html += `<div class="logrow"><span class="t">${fmtMS(e.clock)}</span><i class="dot" style="background:${evColor(g, e)}"></i><span class="d">${esc(describe(g, e))}${e.t === 'shot' && e.x != null ? ` <small>· ${zoneOf(g.mode, e.x, e.y)}</small>` : ''}</span><button class="btn sm danger" data-act="del" data-v="${e.id}" aria-label="Delete event">${I.trash}</button></div>`;
+    html += `<div class="logrow"><span class="t">${fmtMS(e.clock)}</span><i class="dot" style="background:${evColor(g, e)}"></i><span class="d">${esc(describe(g, e))}${e.t === 'shot' && e.x != null ? ` <small>· ${zoneOf(g.mode, e.x, e.y)}</small>` : ''}${e.by && S.net ? ` <small class="by">· logged by ${esc(trackerName(e.by) || 'tracker')}</small>` : ''}${D.has(e.id) ? ` <span class="duptag">Possible duplicate</span>` : ''}</span>${mayDel ? `<button class="btn sm danger" data-act="del" data-v="${e.id}" aria-label="Delete event">${I.trash}</button>` : ''}</div>`;
   }
   return `<main class="page"><div class="page-h"><h1>Play-by-play</h1><span class="hint">${g.events.length} events · newest first</span>
+    ${D.size ? `<button class="btn sm ${S.logDup ? 'primary' : ''}" data-act="log-dup">${D.size} possible duplicate${D.size > 1 ? 's' : ''}${S.logDup ? ' · show all' : ''}</button>` : ''}
     <button class="btn sm danger" data-act="del-game">${I.trash} Delete game</button></div><div class="card loglist">${html || '<p class="hint">Nothing logged yet.</p>'}</div></main>`;
 }
 
@@ -474,10 +485,17 @@ function renderSheet() {
       <div class="seg">${[[-60, '−1m'], [-10, '−10s'], [-1, '−1s'], [1, '+1s'], [10, '+10s'], [60, '+1m']].map(([v, l]) => `<button class="opt" data-act="m-adj" data-v="${v}">${l}</button>`).join('')}</div></div>
       ${g.rules.sc ? `<div class="lbl">Shot clock</div><div class="seg"><button class="opt" data-act="m-sc" data-v="${g.rules.sc}">Reset to ${g.rules.sc}</button></div>` : ''}`;
     saveL = 'Set clock';
+  } else if (M.kind === 'invite') {
+    title = S.net ? 'Invite parents to track' : 'Share this game live';
+    body = inviteBody(g); saveL = S.net ? 'Done' : 'Go live'; canSave = S.net ? true : !!API;
+  } else if (M.kind === 'join') {
+    title = 'Join a game'; body = joinBody(M); saveL = M.busy ? 'Joining…' : 'Join and start tracking'; canSave = !!(M.info && M.role) && !M.busy;
+  } else if (M.kind === 'final') {
+    title = 'Final — combine everyone\'s stats'; body = finalBody(g); saveL = 'Lock final'; canSave = !M.busy;
   }
   const team = M.kind === 'shot' || M.kind === 'gb' || M.kind === 'to' || M.kind === 'pen' ? teamTag(g, M.team) : '';
   root.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="${title}" data-stop>
-    <div class="sheet-h"><h2>${title}</h2>${team}${['shot', 'gb', 'to', 'pen'].includes(M.kind) ? `<button class="btn sm" data-act="m-flip">${I.swap} Other team</button>` : ''}<button class="iconbtn" data-act="m-close" aria-label="Close">${I.x}</button></div>
+    <div class="sheet-h"><h2>${title}</h2>${team}${['shot', 'gb', 'to', 'pen'].includes(M.kind) && !(S.net && (ROLES[netRole()].team || !can(M.kind, opp(M.team)))) ? `<button class="btn sm" data-act="m-flip">${I.swap} Other team</button>` : ''}<button class="iconbtn" data-act="m-close" aria-label="Close">${I.x}</button></div>
     ${body}
     <div class="sheet-f"><button class="btn" data-act="m-close">Cancel</button><button class="btn primary" data-act="m-save" ${canSave ? '' : 'disabled style="opacity:.4"'}>${saveL}</button></div></div></div>`;
   const sh = root.querySelector('.sheet'); if (sh) sh.scrollTop = scroll;
@@ -497,7 +515,9 @@ function openSheet(kind, extra = {}) {
 function stamp(g) { return { id: uid(), period: g.clock.period, clock: g.clock.remaining, el: g.elapsed + 0.0001 * g.events.length }; }
 function setPoss(g, t) { if (g.poss !== t) { g.poss = t; if (g.rules.sc && t) g.sc = g.rules.sc; } }
 function record(ev) {
-  const g = S.cur; Object.assign(ev, stamp(g), ev.el ? {} : {}); g.events.push(ev);
+  const g = S.cur; Object.assign(ev, stamp(g), ev.el ? {} : {});
+  if (S.net) return recordNet(ev);
+  g.events.push(ev);
   // possession logic
   if (ev.t === 'shot') {
     if (ev.res === 'goal') { setPoss(g, cfg(g).surf === 'box' ? opp(ev.team) : null); if (g.rules.sc) g.sc = g.rules.sc; bump(ev.team); }
@@ -510,6 +530,25 @@ function record(ev) {
   save(); S.M = null; render();
   toast(describe(g, ev), true);
 }
+function recordNet(ev) {
+  const g = S.cur, n = S.net; ev.by = n.me.id;
+  const evs = [ev]; if (ev.t === 'fo' && ev.gb) evs.push({ t: 'gb', team: ev.team, player: ev.player, ...stamp(g), id: uid(), el: ev.el + 0.00005, by: n.me.id });
+  evs.forEach((e) => g.events.push(e));
+  let p; const box = cfg(g).surf === 'box';
+  if (ev.t === 'shot') { if (ev.res === 'goal') { p = box ? opp(ev.team) : null; bump(ev.team); } else if (ev.res === 'save') p = opp(ev.team); else if (ev.res === 'miss' || ev.res === 'block') p = null; }
+  else if (ev.t === 'gb' || ev.t === 'fo') p = ev.team; else if (ev.t === 'to') p = opp(ev.team);
+  const op = {}; if (p !== undefined && p !== g.poss) op.poss = p;
+  if (g.rules.sc && ev.t === 'shot' && (ev.res === 'post' || ev.res === 'goal')) op.sc_reset = true;
+  if (ev.t === 'tmo' && canClock()) op.run = false;
+  S.M = null; render(); toast(describe(g, ev), true);
+  (async () => {
+    for (const e of evs) {
+      try { await api(`/api/games/${n.code}/events`, 'POST', { token: n.me.token, event: e }); }
+      catch (err) { g.events = g.events.filter((x) => x.id !== e.id); render(false); toast('Not saved: ' + err.message); return; }
+    }
+    if (Object.keys(op).length) netOp(op);
+  })();
+}
 function bump(t) { setTimeout(() => { const el = $('#score-' + t); if (el) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); } }, 30); }
 function commitSheet() {
   const M = S.M, g = S.cur;
@@ -518,14 +557,35 @@ function commitSheet() {
   else if (M.kind === 'to') record({ t: 'to', team: M.team, player: M.player || null, forced: !!M.forced, causer: M.forced ? M.causer || null : null });
   else if (M.kind === 'fo') record({ t: 'fo', team: M.team, player: M.player || null, loser: M.loser || null, viol: !!M.viol, gb: !!M.gb });
   else if (M.kind === 'pen') { if (!M.dk) return; const d = DURS[penKind(g)].find((x) => x.k === M.dk); record({ t: 'pen', team: M.team, player: M.player || null, foul: M.foul, dur: d.d, rel: !!M.rel && d.d > 0, nmd: !!d.nmd, card: d.card || null }); }
-  else if (M.kind === 'clock') { g.clock.period = M.period; g.clock.remaining = M.remaining; S.M = null; save(); render(); }
+  else if (M.kind === 'clock') { if (S.net) { S.M = null; netOp({ set_clock: { period: M.period, remaining: M.remaining } }); return; } g.clock.period = M.period; g.clock.remaining = M.remaining; S.M = null; save(); render(); }
+  else if (M.kind === 'invite') { if (S.net) { S.M = null; renderSheet(); } else goLive(); }
+  else if (M.kind === 'join') doJoin();
+  else if (M.kind === 'final') doFinal(true);
+}
+async function doJoin() {
+  const M = S.M; M.name = ($('#join-name') || {}).value || M.name || ''; M.busy = true; M.err = ''; renderSheet();
+  try { const r = await api(`/api/games/${M.code}/join`, 'POST', { name: M.name.trim() || 'Parent', role: M.role }); await enterNetGame(M.code, r.tracker, null); toast(`You're in — tracking ${roleLabel(S.cur, M.role)}`); }
+  catch (e) { if (S.M) { S.M.busy = false; S.M.err = e.message; renderSheet(); } }
+}
+async function joinFind() {
+  const M = S.M; M.code = (($('#join-code') || {}).value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); M.name = ($('#join-name') || {}).value || '';
+  if (M.code.length < 4) { M.err = 'Enter the game code from the coach'; renderSheet(); return; }
+  M.err = ''; try { M.info = await api(`/api/games/${M.code}`); } catch (e) { M.err = e.message === 'Game not found' ? 'No game with that code — check it with the coach' : e.message; }
+  renderSheet();
+}
+async function doFinal(on) {
+  const g = S.cur, n = S.net; if (S.M) S.M.busy = true;
+  try { await api(`/api/games/${n.code}/final`, 'POST', { key: n.key, final: on }); g.final = on; n.base = { ...snapState(n.base, serverNow()), running: false }; deriveNet(); S.M = null; S.view = on ? 'stats' : 'live'; render(); toast(on ? `Final — ${g.events.length} stats from ${n.trackers.length} tracker${n.trackers.length === 1 ? '' : 's'} combined into one game` : 'Game reopened for tracking'); }
+  catch (e) { if (S.M) S.M.busy = false; toast(e.message); }
 }
 
 // ---------------------------------------------------------------- clock tick
 let lastT = performance.now();
 function tick() {
   const now = performance.now(), dt = Math.min(0.5, (now - lastT) / 1000); lastT = now;
-  const g = S.cur; if (!g || !g.clock.running) return;
+  const g = S.cur;
+  if (g && S.net && S.net.base) { const was = g.clock.running; deriveNet(); if (was && !g.clock.running) { if (S.view === 'live') render(false); toast(`End of ${perName(g, g.clock.period)}`); } else if (S.view === 'live') updateLive(); return; }
+  if (!g || !g.clock.running) return;
   g.clock.remaining -= dt; g.elapsed += dt;
   if (g.poss) g.top[g.poss] += dt;
   if (g.rules.sc && g.poss) g.sc = Math.max(0, g.sc - dt);
@@ -605,6 +665,182 @@ function buildSample() {
   return g;
 }
 
+// ---------------------------------------------------------------- shared games (coach + parent trackers)
+const API = (() => {
+  const raw = String(window.__API_BASE__ || '');
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (raw.startsWith('__PORT_')) return local ? 'http://localhost:8000' : null;
+  return raw.replace(/\/$/, '');
+})();
+const PUBLIC_URL = /(^|\.)laxtrack\.pplx\.app$/.test(location.hostname) ? location.origin + '/' : 'https://laxtrack.pplx.app/';
+const ROLES = {
+  all: { l: 'Everything', d: 'Every stat for both teams. Best for the coach or a single scorekeeper.' },
+  clock: { l: 'Clock & possession', d: 'Runs the game clock, shot clock, possession and timeouts.' },
+  shots_home: { l: 'Shots & saves · HOME', d: 'Every shot by the home team: spot, result, shooter, assist, goalie.', team: 'home' },
+  shots_away: { l: 'Shots & saves · AWAY', d: 'Every shot by the away team: spot, result, shooter, assist, goalie.', team: 'away' },
+  fo_gb: { l: 'Face-offs / draws & ground balls', d: 'Who wins each face-off or draw, and every ground ball.' },
+  to_pen: { l: 'Turnovers & penalties', d: 'Turnovers, caused turnovers, fouls, cards and penalty time.' },
+};
+const ROLE_TYPES = { shots_home: ['shot'], shots_away: ['shot'], fo_gb: ['fo', 'gb'], to_pen: ['to', 'pen'], clock: ['tmo'] };
+const roleLabel = (g, r) => (ROLES[r] ? ROLES[r].l.replace('HOME', g ? g.teams.home.abbr : 'HOME').replace('AWAY', g ? g.teams.away.abbr : 'AWAY') : r);
+const netRole = () => (S.net ? S.net.me.role : 'all');
+const isCoach = () => !S.net || !!S.net.key;
+function can(type, team) { const r = netRole(); if (r === 'all') return true; const ts = ROLE_TYPES[r] || []; if (!ts.includes(type)) return false; return !ROLES[r].team || ROLES[r].team === team; }
+const canClock = () => ['all', 'clock'].includes(netRole());
+const locked = () => S.cur && S.cur.final && S.net;
+const serverNow = () => (Date.now() + (S.net ? S.net.offset : 0)) / 1000;
+const trackerName = (id) => { const t = S.net && S.net.trackers.find((x) => x.id === id); return t ? t.name : ''; };
+
+async function api(path, method = 'GET', body) {
+  if (!API) throw new Error('Live sharing is not available in this copy of the app');
+  const res = await fetch(API + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  let data = null; try { data = await res.json(); } catch (e) {}
+  if (!res.ok) throw new Error((data && data.detail) || `Request failed (${res.status})`);
+  return data;
+}
+function snapState(st, t) {
+  st = JSON.parse(JSON.stringify(st));
+  if (st.running) { const dt = Math.max(0, Math.min(t - st.ts, st.remaining)); st.remaining -= dt; st.elapsed += dt; if (st.poss) { st.top[st.poss] = (st.top[st.poss] || 0) + dt; if (st.sc) st.sc = Math.max(0, st.sc - dt); } if (st.remaining <= 0) { st.remaining = 0; st.running = false; } }
+  st.ts = t; return st;
+}
+function applyOp(st, op, rules) {
+  st = snapState(st, serverNow());
+  if ('poss' in op) { const p = op.poss === 'home' || op.poss === 'away' ? op.poss : null; if (p !== st.poss && p && rules.sc) st.sc = rules.sc; st.poss = p; }
+  if (op.sc_reset && rules.sc) st.sc = rules.sc;
+  if ('run' in op) st.running = !!op.run && st.remaining > 0;
+  if (op.set_clock) { st.period = op.set_clock.period; st.remaining = op.set_clock.remaining; }
+  if (op.next_period) { st.running = false; st.period = (st.period || 1) + 1; st.remaining = op.next_period.remaining; st.poss = null; if (rules.sc) st.sc = rules.sc; }
+  return st;
+}
+const setupOf = (g) => ({ mode: g.mode, date: g.date, venue: g.venue, rules: g.rules, teams: g.teams });
+const stateOf = (g) => ({ period: g.clock.period, remaining: g.clock.remaining, elapsed: g.elapsed, poss: g.poss, top: { ...g.top }, sc: g.sc, running: false });
+function deriveNet() {
+  const g = S.cur; if (!g || !S.net || !S.net.base) return;
+  const st = snapState(S.net.base, serverNow());
+  g.clock.period = st.period; g.clock.remaining = st.remaining; g.clock.running = st.running; g.elapsed = st.elapsed; g.poss = st.poss; g.top = st.top; g.sc = st.sc;
+  if (S.net.base.running && !st.running && canClock() && !S.net.stopSent) { S.net.stopSent = true; netOp({ run: false }); }
+}
+async function netOp(op) {
+  const g = S.cur, n = S.net; if (!n) return;
+  n.base = applyOp(n.base, op, g.rules); n.stopSent = false; deriveNet(); if (S.view === 'live') render(false);
+  try { const r = await api(`/api/games/${n.code}/state`, 'POST', { token: n.me.token, op }); n.base = r.state; deriveNet(); }
+  catch (e) { toast(e.message); }
+}
+function setHash(h) { try { history.replaceState(null, '', h); } catch (e) { try { location.hash = h; } catch (e2) {} } }
+function startSync() { stopSync(); syncNow(); S.net.timer = setInterval(syncNow, 1500); }
+function stopSync() { if (S.net && S.net.timer) clearInterval(S.net.timer); }
+async function syncNow() {
+  const n = S.net, g = S.cur; if (!n || !g || n.busy) return; n.busy = true;
+  const t0 = Date.now();
+  try {
+    const r = await api(`/api/games/${n.code}/sync?since=${n.rev}&setup_v=${n.setupV}&token=${encodeURIComponent(n.me.token)}`);
+    const t1 = Date.now(); n.offset = r.now * 1000 - (t0 + t1) / 2; n.ok = true; n.lastOk = t1;
+    let changed = false;
+    if (r.setup) { Object.assign(g, { mode: r.setup.mode, date: r.setup.date, venue: r.setup.venue, rules: r.setup.rules, teams: r.setup.teams }); n.setupV = r.setup_v; changed = true; }
+    for (const { ev, deleted } of r.events) { const i = g.events.findIndex((e) => e.id === ev.id); if (deleted) { if (i >= 0) { g.events.splice(i, 1); changed = true; } } else if (i >= 0) g.events[i] = ev; else { g.events.push(ev); changed = true; if (ev.t === 'shot' && ev.res === 'goal' && ev.by !== n.me.id) bump(ev.team); } }
+    if (changed) g.events.sort((a, b) => a.el - b.el);
+    n.rev = r.rev;
+    const prev = n.base; n.base = r.state;
+    if (!prev || prev.running !== r.state.running || prev.poss !== r.state.poss || prev.period !== r.state.period || Math.abs(prev.remaining - r.state.remaining) > 2) changed = true;
+    if (g.final !== r.final) { g.final = r.final; changed = true; if (r.final && !isCoach()) toast('Game is final — all stats are combined in the box score'); }
+    const tk = JSON.stringify(r.trackers.map((t) => [t.id, t.count, Math.round((r.now - t.last_seen) / 10)]));
+    if (tk !== n.tk) { n.tk = tk; n.trackers = r.trackers; n.serverT = r.now; if (S.M && S.M.kind === 'invite') renderSheet(); if (S.view !== 'live' && S.view !== 'setup') changed = true; }
+    n.trackers = r.trackers; n.serverT = r.now;
+    deriveNet();
+    if (changed && S.view !== 'setup') render(false);
+    else if (S.view === 'live') updateNetChip();
+  } catch (e) { n.ok = false; updateNetChip(); }
+  n.busy = false;
+}
+function updateNetChip() { const c = $('#netchip'); if (!c || !S.net) return; c.classList.toggle('off', !S.net.ok); c.querySelector('b').textContent = S.net.ok ? 'Live' : 'Reconnecting'; }
+function netGameFromSync(code, r) {
+  const s = r.setup;
+  const g = { id: 'net-' + code, created: Date.now(), mode: s.mode, date: s.date, venue: s.venue, rules: s.rules, teams: s.teams, clock: { period: 1, remaining: s.rules.len * 60, running: false }, elapsed: 0, poss: null, top: { home: 0, away: 0 }, sc: s.rules.sc, events: [], final: r.final, net: { code } };
+  for (const { ev, deleted } of r.events) if (!deleted) g.events.push(ev);
+  g.events.sort((a, b) => a.el - b.el);
+  return g;
+}
+async function enterNetGame(code, me, key) {
+  const r = await api(`/api/games/${code}/sync?since=0&setup_v=-1&token=${encodeURIComponent(me.token)}`);
+  const g = netGameFromSync(code, r);
+  if (key) g.net.key = key;
+  g.net.me = { token: me.token };
+  stopSync();
+  S.net = { code, key: key || null, me: r.me ? { ...r.me, token: me.token } : me, rev: r.rev, setupV: r.setup_v, base: r.state, offset: r.now * 1000 - Date.now(), trackers: r.trackers, serverT: r.now, ok: true };
+  S.games = S.games.filter((x) => x.id !== g.id); S.games.unshift(g); S.cur = g;
+  const role = S.net.me.role; S.actor = ROLES[role] && ROLES[role].team ? ROLES[role].team : 'home';
+  deriveNet(); S.view = r.final && !key ? 'stats' : 'live'; S.M = null;
+  setHash(key ? `#coach=${code}.${key}` : `#t=${code}.${me.token}`);
+  render(); startSync();
+}
+async function goLive() {
+  const g = S.cur;
+  try {
+    g.clock.running = false;
+    const r = await api('/api/games', 'POST', { setup: setupOf(g), state: stateOf(g), events: g.events });
+    const old = g.id;
+    S.games = S.games.filter((x) => x.id !== old);
+    await enterNetGame(r.code, r.tracker, r.key);
+    openSheet('invite');
+  } catch (e) { toast(e.message); }
+}
+function leaveNet() { stopSync(); S.net = null; setHash('#'); }
+function dupes(g) {
+  const out = new Map(), evs = [...g.events].sort((a, b) => a.el - b.el);
+  for (let i = 0; i < evs.length; i++) for (let j = i + 1; j < evs.length && evs[j].el - evs[i].el <= 6; j++) {
+    const a = evs[i], b = evs[j];
+    if (out.has(b.id) || !a.by || !b.by || a.by === b.by || a.t !== b.t || a.team !== b.team) continue;
+    const pa = a.shooter || a.player || null, pb = b.shooter || b.player || null;
+    if (a.t === 'shot' && a.res !== b.res) continue;
+    if (pa && pb && pa !== pb) continue;
+    out.set(b.id, a.id);
+  }
+  return out;
+}
+function qrSVG(text) {
+  try { if (!window.qrcode) return ''; const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { return ''; }
+}
+async function copyText(t, label) {
+  try { await navigator.clipboard.writeText(t); toast(label + ' copied'); }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast(label + ' copied'); } catch (e2) { toast('Copy blocked — press and hold to copy'); } ta.remove(); }
+}
+function inviteBody(g) {
+  const n = S.net;
+  if (!n) return `<p class="hint" style="font-size:15px;line-height:1.55">Go live to get a game code and link. Parents open the link on their phones, pick one tracking job, and every stat they log lands in this game in real time. When you tap <b>Final</b>, everything is locked into one combined box score.</p>
+    <div class="lbl">How the jobs split the work</div><div class="joblist">${Object.entries(ROLES).filter(([k]) => k !== 'all').map(([k, r]) => `<div class="job"><b>${esc(roleLabel(g, k))}</b><span>${r.d}</span></div>`).join('')}</div>
+    ${API ? '' : '<p class="hint" style="color:#ffb3b3;margin-top:12px">Live sharing needs the published app at laxtrack.pplx.app.</p>'}`;
+  const link = `${PUBLIC_URL}#join=${n.code}`, coachLink = `${PUBLIC_URL}#coach=${n.code}.${n.key}`;
+  const tnow = n.serverT || serverNow();
+  const rows = n.trackers.map((t) => { const on = tnow - t.last_seen < 12; return `<div class="trk"><i class="dot" style="background:${on ? '#30a46c' : '#5d6c76'}"></i><b>${esc(t.name)}</b><span>${esc(roleLabel(g, t.role))}</span><span class="num">${t.count} stat${t.count === 1 ? '' : 's'}</span></div>`; }).join('');
+  return `<div class="invite"><div class="inv-code"><small>Game code</small><b class="num">${n.code}</b><span class="hint">Parents go to <b>laxtrack.pplx.app</b>, tap Join, and enter this code — or scan the QR.</span>
+      <div class="seg" style="margin-top:12px"><button class="opt" data-act="copy" data-v="${esc(link)}" data-l="Invite link">Copy invite link</button>${navigator.share ? `<button class="opt" data-act="share-invite">Share…</button>` : ''}<button class="opt" data-act="copy" data-v="${n.code}" data-l="Code">Copy code</button></div></div>
+    <div class="qr">${qrSVG(link) || `<span class="hint">${esc(link)}</span>`}</div></div>
+    <div class="lbl">Trackers in this game · ${n.trackers.length}</div><div class="trks">${rows}</div>
+    <p class="hint" style="margin-top:12px">Tip: give each parent a different job so a play is never counted twice. If two people track the same thing, possible duplicates are flagged in Play-by-play for you to remove.</p>
+    <div class="lbl">Your coach link — keep private</div><div class="seg"><button class="opt" data-act="copy" data-v="${esc(coachLink)}" data-l="Coach link">Copy coach link</button></div>
+    <p class="hint" style="margin-top:6px">Open it on any device to get back into this game as the coach.</p>`;
+}
+function joinBody(M) {
+  let h = `<div class="lbl">Game code</div><input class="inp num" id="join-code" maxlength="6" autocapitalize="characters" autocomplete="off" value="${esc(M.code || '')}" placeholder="ABC123" style="font-size:28px;letter-spacing:.3em;text-transform:uppercase;text-align:center;max-width:320px">
+    <div class="lbl">Your name</div><input class="inp" id="join-name" maxlength="24" value="${esc(M.name || '')}" placeholder="e.g. Mike (Ryland's dad)" style="max-width:420px">`;
+  if (!M.info) h += `<div class="seg" style="margin-top:16px"><button class="btn primary" data-act="join-find">Find game</button></div>`;
+  else {
+    const t = M.info.teams;
+    h += `<div class="lbl">Game</div><div class="seg"><span class="tagteam" style="--c:${t.home.color}"><i class="dot" style="background:${t.home.color}"></i>${esc(t.home.name)}</span><span class="hint" style="align-self:center">vs</span><span class="tagteam" style="--c:${t.away.color}"><i class="dot" style="background:${t.away.color}"></i>${esc(t.away.name)}</span><span class="chip-mode" style="align-self:center">${esc(MODES[M.info.mode] ? MODES[M.info.mode].name : '')}</span></div>`;
+    if (M.info.final) h += `<p class="hint" style="margin-top:12px">This game is final. Joining opens the combined box score.</p>`;
+    h += `<div class="lbl">Pick your job</div><div class="joblist pickable">${Object.entries(ROLES).map(([k, r]) => `<button class="job ${M.role === k ? 'on' : ''}" data-act="join-role" data-v="${k}"><b>${esc(r.l.replace('HOME', t.home.abbr).replace('AWAY', t.away.abbr))}</b><span>${r.d}</span></button>`).join('')}</div>`;
+  }
+  if (M.err) h += `<p class="hint" style="color:#ffb3b3;margin-top:12px">${esc(M.err)}</p>`;
+  return h;
+}
+function finalBody(g) {
+  const n = S.net, d = dupes(g);
+  const rows = n ? n.trackers.map((t) => `<div class="trk"><b>${esc(t.name)}</b><span>${esc(roleLabel(g, t.role))}</span><span class="num">${t.count} stat${t.count === 1 ? '' : 's'}</span></div>`).join('') : '';
+  return `<p class="hint" style="font-size:15px;line-height:1.55">Final locks the game for everyone. Every stat logged on this game's link — ${g.events.length} in total — is combined into one box score, shot chart and play-by-play that parents can still view.</p>
+    ${n ? `<div class="lbl">Who logged what</div><div class="trks">${rows}</div>` : ''}
+    ${d.size ? `<p class="hint" style="color:var(--goal);margin-top:12px">${d.size} possible duplicate${d.size > 1 ? 's' : ''} found (same play logged by two people). Review them in Play-by-play before or after finalizing.</p>` : `<p class="hint" style="margin-top:12px">No duplicate plays detected.</p>`}`;
+}
+
 // ---------------------------------------------------------------- events
 function surfacePoint(svg, ev) {
   const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
@@ -632,6 +868,7 @@ document.addEventListener('click', (ev) => {
   const act = el.dataset.act, v = el.dataset.v, g = S.cur;
   if (act === 'm-close' && ev.target.closest('[data-stop]') && !el.closest('.sheet-h,.sheet-f')) return; // clicks inside sheet don't close via scrim
   const sh = ev.target.closest('[data-stop]'); if (act === 'm-close' && el.classList.contains('scrim') && sh) return;
+  if (netAct(act, el, v, g)) return;
   switch (act) {
     case 'go-home': if (g) g.clock.running = false; save(); S.view = 'home'; S.cur = null; S.M = null; render(); break;
     case 'new': S.draft = defaultDraft(); S.view = 'setup'; render(); break;
@@ -692,9 +929,64 @@ document.addEventListener('click', (ev) => {
     }
   }
 });
+function netAct(act, el, v, g) {
+  switch (act) {
+    case 'copy': copyText(v, el.dataset.l || 'Text'); return true;
+    case 'share-invite': { const n = S.net; navigator.share({ title: 'LaxTrack game ' + n.code, text: `Help track stats for ${g.teams.home.name} vs ${g.teams.away.name}. Game code ${n.code}`, url: `${PUBLIC_URL}#join=${n.code}` }).catch(() => {}); return true; }
+    case 'join-find': joinFind(); return true;
+    case 'join-role': S.M.role = v; S.M.name = ($('#join-name') || {}).value ?? S.M.name; renderSheet(); return true;
+    case 'leave-net': leaveNet(); S.view = 'home'; S.cur = null; render(); toast('Left the game — your stats stay in it'); return true;
+    case 'log-dup': S.logDup = !S.logDup; render(); return true;
+  }
+  if (act === 'open') { const og = S.games.find((x) => x.id === v); if (og && og.net && og.net.me && (!S.net || S.net.code !== og.net.code)) { enterNetGame(og.net.code, og.net.me, og.net.key || null).catch((e) => toast(e.message)); return true; } return false; }
+  if (!S.net || !g) return false;
+  switch (act) {
+    case 'go-home': leaveNet(); S.view = 'home'; S.cur = null; S.M = null; render(); return true;
+    case 'open': return false;
+    case 'clock-toggle': if (!canClock() || g.final) return true; if (g.clock.remaining <= 0) { toast('Period over — tap next period'); return true; } netOp({ run: !g.clock.running }); return true;
+    case 'next-period': if (!canClock()) return true; netOp({ next_period: { remaining: perLen(g, g.clock.period + 1) } }); toast(`${perName(g, g.clock.period + 1)} ready`); return true;
+    case 'clock-edit': if (!canClock()) return true; if (g.clock.running) netOp({ run: false }); openSheet('clock'); return true;
+    case 'sc-reset': case 'm-sc': if (canClock()) { netOp({ sc_reset: true }); if (act === 'm-sc') toast('Shot clock reset'); } return true;
+    case 'poss': if (canClock()) netOp({ poss: v || null }); return true;
+    case 'end-game': if (!isCoach()) return true; if (g.final) doFinal(false); else openSheet('final'); return true;
+    case 'tmo': if (!can('tmo', S.actor)) return true; record({ t: 'tmo', team: S.actor }); return true;
+    case 'undo': {
+      const mine = [...g.events].reverse().find((e) => e.by === S.net.me.id);
+      if (!mine || g.final) { toast('Nothing of yours to undo'); return true; }
+      netDelete(mine.id, 'Removed: ' + describe(g, mine)); return true;
+    }
+    case 'del': netDelete(v, 'Stat removed'); return true;
+    case 'del-game': leaveNet(); S.games = S.games.filter((x) => x.id !== g.id); S.cur = null; S.view = 'home'; render(); toast('Removed from this device — the shared game is unchanged'); return true;
+    case 'edit-game': if (!isCoach()) return true; return false;
+    case 'd-apply': setTimeout(() => api(`/api/games/${S.net.code}/setup`, 'POST', { key: S.net.key, setup: setupOf(S.cur) }).then(() => toast('Game updated for every tracker')).catch((e) => toast(e.message)), 0); return false;
+    case 'm-add': {
+      const k = el.dataset.k, t = el.dataset.t, inp = $('#add-' + k), num = (inp.value || '').replace(/\D/g, ''); if (!num) { inp.focus(); return true; }
+      const id = t[0] + num; if (!g.teams[t].roster.find((p) => p.id === id)) { g.teams[t].roster.push({ id, num, name: '', pos: '' }); g.teams[t].roster.sort((a, b) => +a.num - +b.num); }
+      api(`/api/games/${S.net.code}/roster`, 'POST', { token: S.net.me.token, team: t, num }).catch(() => {});
+      S.M[k] = id; if (S.M.kind === 'gb' && k === 'player') { commitSheet(); return true; } renderSheet(); return true;
+    }
+  }
+  return false;
+}
+async function netDelete(id, msg) {
+  const g = S.cur, keep = g.events.slice();
+  g.events = g.events.filter((e) => e.id !== id); render(false);
+  try { await api(`/api/games/${S.net.code}/events/${id}/delete`, 'POST', { token: S.net.me.token }); toast(msg); }
+  catch (e) { g.events = keep; render(false); toast(e.message); }
+}
 // scrim click outside sheet closes
 document.addEventListener('pointerdown', (ev) => { if (ev.target.classList && ev.target.classList.contains('scrim')) { S.M = null; renderSheet(); } });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.M) { S.M = null; renderSheet(); } if (ev.key === 'Enter' && ev.target.id && ev.target.id.startsWith('add-')) { const b = ev.target.closest('.pk').querySelector('[data-act="m-add"]'); b && b.click(); } });
 
-render();
+async function boot() {
+  render();
+  const h = (location.hash || '').slice(1), [k, val] = h.split('=');
+  if (!val) return;
+  try {
+    if (k === 'join') { S.M = { kind: 'join', code: val.toUpperCase().slice(0, 6), name: '', role: null }; renderSheet(); joinFind(); }
+    else if (k === 't') { const [code, tok] = val.split('.'); await enterNetGame(code, { token: tok }, null); toast('Back in the game'); }
+    else if (k === 'coach') { const [code, key] = val.split('.'); const r = await api(`/api/games/${code}/coach`, 'POST', { key }); await enterNetGame(code, r.tracker, key); toast(`Coach view · game ${code}`); }
+  } catch (e) { toast(e.message); setHash('#'); }
+}
+boot();
 })();
