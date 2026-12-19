@@ -1,0 +1,11 @@
+{
+  "appId": "com.laxtrack.stats",
+  "appName": "LaxTrack",
+  "webDir": "public",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b1014",
+    "preferredContentMode": "mobile",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

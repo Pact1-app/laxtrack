@@ -1,0 +1,17 @@
+{
+  "name": "laxtrack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LaxTrack — field and box lacrosse stat tracker for iPad and iPhone",
+  "scripts": {
+    "sync": "npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
