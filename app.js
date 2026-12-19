@@ -275,7 +275,7 @@ function viewHome() {
     <input type="file" id="importfile" accept="application/json" hidden>
   </main>`;
 }
-function sampleDots() { let s = 7; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280; const out = []; const res = ['goal', 'save', 'save', 'miss', 'miss', 'block', 'goal', 'post']; for (let i = 0; i < 26; i++) { const a = (r() - 0.5) * 2.4, d = 60 + r() * 230; out.push({ x: 300 + Math.sin(a) * d, y: 150 + Math.abs(Math.cos(a)) * d, res: res[Math.floor(r() * res.length)] }); } return out; }
+function sampleDots() { let s = 7; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280; const out = []; const res = ['goal', 'save', 'save', 'miss', 'block', 'goal', 'post', 'save']; let tries = 0; while (out.length < 18 && tries++ < 400) { const a = (r() - 0.5) * 2.6, d = 50 + r() * 150, x = 300 + Math.sin(a) * d, y = 150 + Math.abs(Math.cos(a)) * d; if (y > 315 || y < 165 || x < 30 || x > 570) continue; if (out.some((o) => Math.hypot(o.x - x, o.y - y) < 30)) continue; out.push({ x, y, res: res[out.length % res.length] }); } return out; }
 
 function defaultDraft(mode = 'bf') {
   const c = MODES[mode];
