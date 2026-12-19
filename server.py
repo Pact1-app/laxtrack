@@ -1,5 +1,6 @@
 """LaxTrack shared-game API (FastAPI + SQLite). Runs on port 8000."""
-import json, os, secrets, sqlite3, string, threading, time
+import json
+import re, os, secrets, sqlite3, string, threading, time
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException
@@ -64,6 +65,45 @@ def get_tracker(code: str, token: Optional[str]):
         raise HTTPException(401, "Unknown tracker for this game")
     db.execute("UPDATE trackers SET last_seen=? WHERE id=?", (now(), row["id"]))
     return row
+
+
+BAD = str.maketrans("", "", "<>\"'`&")
+COLOR = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+
+def clean(v, depth=0):
+    if depth > 8:
+        raise HTTPException(400, "Data too deep")
+    if isinstance(v, str):
+        return v.translate(BAD)[:120]
+    if isinstance(v, dict):
+        return {clean(k, depth + 1) if isinstance(k, str) else k: clean(x, depth + 1) for k, x in list(v.items())[:80]}
+    if isinstance(v, list):
+        return [clean(x, depth + 1) for x in v[:300]]
+    return v
+
+
+def clean_setup(setup: dict) -> dict:
+    if len(json.dumps(setup)) > 100_000:
+        raise HTTPException(413, "Setup too large")
+    s = clean(setup)
+    for t in ("home", "away"):
+        team = s.get("teams", {}).get(t)
+        if not isinstance(team, dict):
+            raise HTTPException(400, "Bad teams")
+        if not COLOR.match(str(team.get("color", ""))):
+            team["color"] = "#4f8cff" if t == "home" else "#ff9f43"
+    return s
+
+
+def clean_event(ev: dict) -> dict:
+    if len(json.dumps(ev)) > 4000:
+        raise HTTPException(413, "Event too large")
+    return clean(ev)
+
+
+def is_coach(tr) -> bool:
+    return str(tr["id"]).startswith("c")
 
 
 def snap(st: dict, t: float) -> dict:
@@ -138,18 +178,23 @@ def health():
 @app.post("/api/games")
 def create_game(b: CreateBody):
     with lock:
+        if len(b.events) > 3000:
+            raise HTTPException(413, "Too many events")
+        setup_c = clean_setup(b.setup)
         code, key, t = new_code(), secrets.token_urlsafe(18), now()
         st = dict(b.state)
         st.setdefault("top", {"home": 0, "away": 0})
         st["ts"] = t
         st["running"] = False
         db.execute("INSERT INTO games(code,key,setup,state,created,updated) VALUES(?,?,?,?,?,?)",
-                   (code, key, json.dumps(b.setup), json.dumps(st), t, t))
+                   (code, key, json.dumps(setup_c), json.dumps(clean(st)), t, t))
         tid, tok = "c" + secrets.token_hex(4), secrets.token_urlsafe(18)
         db.execute("INSERT INTO trackers VALUES(?,?,?,?,?,?,?)", (tid, code, "Coach", "all", tok, t, t))
         for ev in b.events:
-            ev = dict(ev)
-            ev.setdefault("by", tid)
+            ev = clean_event(dict(ev))
+            ev["by"] = tid
+            if not ev.get("id") or db.execute("SELECT 1 FROM events WHERE id=?", (ev["id"],)).fetchone():
+                ev["id"] = secrets.token_hex(6)
             db.execute("INSERT OR REPLACE INTO events(id,code,rev,by,data) VALUES(?,?,?,?,?)",
                        (ev["id"], code, next_rev(), ev["by"], json.dumps(ev)))
         db.commit()
@@ -169,7 +214,9 @@ def join(code: str, b: JoinBody):
     with lock:
         g = get_game(code)
         role = b.role if b.role in ROLES else "all"
-        name = (b.name or "Parent").strip()[:24] or "Parent"
+        name = (b.name or "Parent").translate(BAD).strip()[:24] or "Parent"
+        if name.lower() == "coach":
+            name = "Parent (Coach)"
         tid, tok, t = "t" + secrets.token_hex(4), secrets.token_urlsafe(18), now()
         db.execute("INSERT INTO trackers VALUES(?,?,?,?,?,?,?)", (tid, g["code"], name, role, tok, t, t))
         db.commit()
@@ -182,7 +229,7 @@ def coach_resume(code: str, b: KeyBody):
         g = get_game(code)
         if b.key != g["key"]:
             raise HTTPException(403, "Coach key does not match")
-        row = db.execute("SELECT * FROM trackers WHERE code=? AND role='all' AND name='Coach' ORDER BY joined LIMIT 1", (g["code"],)).fetchone()
+        row = db.execute("SELECT * FROM trackers WHERE code=? AND id LIKE 'c%' ORDER BY joined LIMIT 1", (g["code"],)).fetchone()
         return {"tracker": {"id": row["id"], "name": row["name"], "role": row["role"], "token": row["token"]}}
 
 
@@ -226,7 +273,7 @@ def add_event(code: str, b: EventBody):
         if g["final"]:
             raise HTTPException(409, "This game is final")
         tr = get_tracker(code, b.token)
-        ev = dict(b.event)
+        ev = clean_event(dict(b.event))
         if tr["role"] in ROLE_TYPES:
             types, team = ROLE_TYPES[tr["role"]]
             if ev.get("t") not in types or (team and ev.get("team") != team):
@@ -234,6 +281,9 @@ def add_event(code: str, b: EventBody):
         ev["by"] = tr["id"]
         if not ev.get("id"):
             ev["id"] = secrets.token_hex(6)
+        old = db.execute("SELECT code, by FROM events WHERE id=?", (ev["id"],)).fetchone()
+        if old and (old["code"] != g["code"] or (old["by"] != tr["id"] and not is_coach(tr))):
+            raise HTTPException(409, "That stat id is already used")
         rev = next_rev()
         db.execute("INSERT OR REPLACE INTO events(id,code,rev,by,data,deleted) VALUES(?,?,?,?,?,0)",
                    (ev["id"], g["code"], rev, tr["id"], json.dumps(ev)))
@@ -250,8 +300,7 @@ def del_event(code: str, eid: str, b: TokenBody):
         row = db.execute("SELECT by FROM events WHERE id=? AND code=?", (eid, g["code"])).fetchone()
         if not row:
             raise HTTPException(404, "Event not found")
-        is_coach = tr["role"] == "all" and tr["name"] == "Coach"
-        if row["by"] != tr["id"] and not is_coach:
+        if row["by"] != tr["id"] and not is_coach(tr):
             raise HTTPException(403, "Only the coach can remove someone else's stat")
         db.execute("UPDATE events SET deleted=1, rev=? WHERE id=?", (next_rev(), eid))
         db.commit()
@@ -267,6 +316,8 @@ def state_op(code: str, b: OpBody):
         rules = setup.get("rules", {})
         st = snap(json.loads(g["state"]), now())
         op = b.op
+        if len(json.dumps(op)) > 2000:
+            raise HTTPException(413, "Op too large")
         clock_ops = {"run", "set_clock", "next_period"}
         if any(k in op for k in clock_ops) and tr["role"] not in CLOCK_ROLES:
             raise HTTPException(403, "Only the clock keeper or coach can run the clock")
@@ -280,12 +331,18 @@ def state_op(code: str, b: OpBody):
         if "run" in op:
             st["running"] = bool(op["run"]) and st["remaining"] > 0 and not g["final"]
         if "set_clock" in op:
-            st["period"] = int(op["set_clock"]["period"])
-            st["remaining"] = float(op["set_clock"]["remaining"])
+            try:
+                st["period"] = max(1, min(20, int(op["set_clock"]["period"])))
+                st["remaining"] = max(0.0, min(7200.0, float(op["set_clock"]["remaining"])))
+            except Exception:
+                raise HTTPException(400, "Bad clock value")
         if "next_period" in op:
             st["running"] = False
             st["period"] = int(st.get("period", 1)) + 1
-            st["remaining"] = float(op["next_period"]["remaining"])
+            try:
+                st["remaining"] = max(0.0, min(7200.0, float(op["next_period"]["remaining"])))
+            except Exception:
+                raise HTTPException(400, "Bad clock value")
             st["poss"] = None
             if rules.get("sc"):
                 st["sc"] = rules["sc"]
@@ -301,7 +358,7 @@ def set_setup(code: str, b: SetupBody):
         g = get_game(code)
         if b.key != g["key"]:
             raise HTTPException(403, "Only the coach can edit the game")
-        db.execute("UPDATE games SET setup=?, setup_v=setup_v+1, updated=? WHERE code=?", (json.dumps(b.setup), now(), g["code"]))
+        db.execute("UPDATE games SET setup=?, setup_v=setup_v+1, updated=? WHERE code=?", (json.dumps(clean_setup(b.setup)), now(), g["code"]))
         db.commit()
         return {"ok": True}
 
